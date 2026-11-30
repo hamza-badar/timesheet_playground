@@ -166,6 +166,70 @@ export function loadLastFeedHint(): {
   };
 }
 
+export interface JiraTicketSnapshot {
+  task: string;
+  effort: number;
+  status: string;
+  sprint: string;
+}
+
+function jiraIdsEqual(a: string, b: string): boolean {
+  const left = a.trim().toUpperCase();
+  const right = b.trim().toUpperCase();
+  return left.length > 0 && left === right;
+}
+
+/** Latest matching row for a Jira ID across current lines and saved sheet feeds. */
+export function lookupJiraTicket(
+  jiraId: string,
+  localRows: SheetFeedRow[],
+  excludeRowId?: string | null,
+): JiraTicketSnapshot | null {
+  const candidates: SheetFeedRow[] = [];
+
+  const collect = (rows: SheetFeedRow[]) => {
+    for (const row of rows) {
+      if (excludeRowId && row.id === excludeRowId) continue;
+      if (jiraIdsEqual(row.jiraId, jiraId)) candidates.push(row);
+    }
+  };
+
+  collect(localRows);
+  const store = readStore();
+  for (const draft of Object.values(store.drafts)) {
+    collect(draft.rows);
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  const match = candidates[0];
+  return {
+    task: match.task,
+    effort: match.effort,
+    status: match.status,
+    sprint: match.sprint,
+  };
+}
+
+/** Latest matching timelog entry for a Jira ID (converter / add-record flows). */
+export function lookupJiraTicketInEntries(
+  jiraId: string,
+  entries: TimelogEntry[],
+): JiraTicketSnapshot | null {
+  let best: TimelogEntry | null = null;
+  for (const entry of entries) {
+    if (!jiraIdsEqual(entry.jiraId, jiraId)) continue;
+    if (!best || entry.date.localeCompare(best.date) > 0) best = entry;
+  }
+  if (!best) return null;
+  return {
+    task: best.task,
+    effort: best.effort,
+    status: best.status,
+    sprint: best.sprint,
+  };
+}
+
 export function isWeekendIso(dateStr: string): boolean {
   const d = dayjs(dateStr);
   const dow = d.day();

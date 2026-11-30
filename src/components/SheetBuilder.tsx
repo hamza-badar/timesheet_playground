@@ -22,6 +22,7 @@ import {
   isLeaveTask,
   loadFeed,
   loadLastFeedHint,
+  lookupJiraTicket,
   newRowId,
   saveFeed,
   sheetFeedToTimelogEntries,
@@ -186,6 +187,20 @@ export default function SheetBuilder({
     setEffort("");
     setEditingId(null);
     jiraRef.current?.focus();
+  };
+
+  const applyJiraAutofill = (id: string) => {
+    const snapshot = lookupJiraTicket(id, rows, editingId);
+    if (!snapshot) return;
+    setTask(snapshot.task);
+    setEffort(snapshot.effort ? String(snapshot.effort) : "");
+    setSprint(snapshot.sprint);
+    setStatus(snapshot.status || "");
+  };
+
+  const handleJiraIdChange = (value: string) => {
+    setJiraId(value);
+    applyJiraAutofill(value);
   };
 
   const handleAdd = () => {
@@ -767,7 +782,8 @@ export default function SheetBuilder({
             <input
               ref={jiraRef}
               value={jiraId}
-              onChange={(e) => setJiraId(e.target.value)}
+              onChange={(e) => handleJiraIdChange(e.target.value)}
+              onBlur={(e) => applyJiraAutofill(e.target.value)}
               placeholder="CLS-9324"
               className="field-input"
             />
@@ -834,7 +850,7 @@ export default function SheetBuilder({
           </div>
         </div>
         <p className="text-xs text-faint">
-          Plus keeps date and status. Use None for meetings with no status. Change sprint per ticket when needed. Jira, task, and hours clear for the next line.
+          Plus keeps date and status. Use None for meetings with no status. Change sprint per ticket when needed. Reusing a Jira ID fills task, hours, sprint, and status from the latest matching line. Jira, task, and hours clear for the next line.
         </p>
       </div>
 

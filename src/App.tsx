@@ -252,6 +252,7 @@ export default function App() {
 
             <AddRecord
               memberNames={uniqueUsers}
+              existingEntries={entries}
               onAddEntries={handleAddEntries}
             />
 

@@ -1,10 +1,12 @@
 import { useState, useMemo } from "react";
 import { Plus, Copy, X } from "lucide-react";
 import dayjs from "dayjs";
+import { lookupJiraTicketInEntries } from "../lib/sheetFeed";
 import type { TimelogEntry } from "../lib/types";
 
 interface AddRecordProps {
   memberNames: string[];
+  existingEntries: TimelogEntry[];
   onAddEntries: (entries: TimelogEntry[]) => void;
 }
 
@@ -24,7 +26,7 @@ function getMonthFromDate(dateStr: string): string {
   return d.isValid() ? months[d.month()] : "";
 }
 
-export default function AddRecord({ memberNames, onAddEntries }: AddRecordProps) {
+export default function AddRecord({ memberNames, existingEntries, onAddEntries }: AddRecordProps) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(memberNames[0] || "");
   const [dates, setDates] = useState<string[]>([""]);
@@ -61,6 +63,20 @@ export default function AddRecord({ memberNames, onAddEntries }: AddRecordProps)
     setDates(dates.filter((_, i) => i !== idx));
   const updateDate = (idx: number, val: string) =>
     setDates(dates.map((d, i) => (i === idx ? val : d)));
+
+  const applyJiraAutofill = (id: string) => {
+    const snapshot = lookupJiraTicketInEntries(id, existingEntries);
+    if (!snapshot) return;
+    setTask(snapshot.task);
+    setEffort(snapshot.effort ? String(snapshot.effort) : "8");
+    setSprint(snapshot.sprint);
+    setStatus(snapshot.status || "Done");
+  };
+
+  const handleJiraIdChange = (value: string) => {
+    setJiraId(value);
+    applyJiraAutofill(value);
+  };
 
   const handleSubmit = () => {
     if (resolvedDates.length === 0 || !name) return;
@@ -277,7 +293,8 @@ export default function AddRecord({ memberNames, onAddEntries }: AddRecordProps)
           <input
             type="text"
             value={jiraId}
-            onChange={(e) => setJiraId(e.target.value)}
+            onChange={(e) => handleJiraIdChange(e.target.value)}
+            onBlur={(e) => applyJiraAutofill(e.target.value)}
             placeholder="e.g. CLS-7793"
             className="w-full rounded-lg border border-line-strong px-3 py-2 text-sm bg-surface-2 focus:ring-2 focus:ring-accent/40 focus:border-accent/60 outline-none"
           />
