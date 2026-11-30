@@ -166,12 +166,27 @@ export function loadLastFeedHint(): {
   };
 }
 
-export interface JiraTicketSnapshot {
+export interface LineSnapshot {
+  jiraId: string;
   task: string;
   effort: number;
   status: string;
   sprint: string;
 }
+
+/** @deprecated alias */
+export type JiraTicketSnapshot = LineSnapshot;
+
+export interface TicketSuggestion {
+  key: string;
+  jiraId: string;
+  task: string;
+  effort: number;
+  status: string;
+  sprint: string;
+}
+
+const SUGGESTION_LIMIT = 8;
 
 function jiraIdsEqual(a: string, b: string): boolean {
   const left = a.trim().toUpperCase();
@@ -179,18 +194,33 @@ function jiraIdsEqual(a: string, b: string): boolean {
   return left.length > 0 && left === right;
 }
 
-/** Latest matching row for a Jira ID across current lines and saved sheet feeds. */
-export function lookupJiraTicket(
-  jiraId: string,
+function tasksEqual(a: string, b: string): boolean {
+  const left = a.trim().toLowerCase();
+  const right = b.trim().toLowerCase();
+  return left.length > 0 && left === right;
+}
+
+function rowToSnapshot(row: SheetFeedRow): LineSnapshot {
+  return {
+    jiraId: row.jiraId,
+    task: row.task,
+    effort: row.effort,
+    status: row.status,
+    sprint: row.sprint,
+  };
+}
+
+function collectHistoricalFeedRows(
   localRows: SheetFeedRow[],
   excludeRowId?: string | null,
-): JiraTicketSnapshot | null {
-  const candidates: SheetFeedRow[] = [];
+): SheetFeedRow[] {
+  const out: SheetFeedRow[] = [];
 
   const collect = (rows: SheetFeedRow[]) => {
     for (const row of rows) {
       if (excludeRowId && row.id === excludeRowId) continue;
-      if (jiraIdsEqual(row.jiraId, jiraId)) candidates.push(row);
+      if (!row.jiraId.trim() && !row.task.trim()) continue;
+      out.push(row);
     }
   };
 
@@ -199,23 +229,95 @@ export function lookupJiraTicket(
   for (const draft of Object.values(store.drafts)) {
     collect(draft.rows);
   }
+  return out;
+}
 
+function pickLatestRow(candidates: SheetFeedRow[]): SheetFeedRow | null {
   if (candidates.length === 0) return null;
-  candidates.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-  const match = candidates[0];
-  return {
-    task: match.task,
-    effort: match.effort,
-    status: match.status,
-    sprint: match.sprint,
-  };
+  const sorted = [...candidates].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id),
+  );
+  return sorted[0];
+}
+
+/** Latest matching row for a Jira ID across current lines and saved sheet feeds. */
+export function lookupJiraTicket(
+  jiraId: string,
+  localRows: SheetFeedRow[],
+  excludeRowId?: string | null,
+): LineSnapshot | null {
+  const candidates = collectHistoricalFeedRows(localRows, excludeRowId).filter((row) =>
+    jiraIdsEqual(row.jiraId, jiraId),
+  );
+  const match = pickLatestRow(candidates);
+  return match ? rowToSnapshot(match) : null;
+}
+
+/** Latest matching row for an exact task description. */
+export function lookupTaskTicket(
+  task: string,
+  localRows: SheetFeedRow[],
+  excludeRowId?: string | null,
+): LineSnapshot | null {
+  const candidates = collectHistoricalFeedRows(localRows, excludeRowId).filter((row) =>
+    tasksEqual(row.task, task),
+  );
+  const match = pickLatestRow(candidates);
+  return match ? rowToSnapshot(match) : null;
+}
+
+function feedRowsToSuggestions(
+  rows: SheetFeedRow[],
+  mode: "jira" | "task",
+  query: string,
+  limit: number,
+): TicketSuggestion[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+
+  const latestByKey = new Map<string, SheetFeedRow>();
+  for (const row of rows) {
+    const key = mode === "jira" ? row.jiraId.trim().toUpperCase() : row.task.trim().toLowerCase();
+    if (!key) continue;
+    const existing = latestByKey.get(key);
+    if (!existing || row.date.localeCompare(existing.date) > 0) {
+      latestByKey.set(key, row);
+    }
+  }
+
+  const matches: SheetFeedRow[] = [];
+  for (const row of latestByKey.values()) {
+    const hay = mode === "jira" ? row.jiraId.toLowerCase() : row.task.toLowerCase();
+    if (hay.includes(q)) matches.push(row);
+  }
+
+  matches.sort((a, b) => b.date.localeCompare(a.date));
+  return matches.slice(0, limit).map((row, index) => ({
+    key: `${mode}-${row.id}-${index}`,
+    jiraId: row.jiraId,
+    task: row.task,
+    effort: row.effort,
+    status: row.status,
+    sprint: row.sprint,
+  }));
+}
+
+export function suggestFromFeedRows(
+  query: string,
+  mode: "jira" | "task",
+  localRows: SheetFeedRow[],
+  excludeRowId?: string | null,
+  limit = SUGGESTION_LIMIT,
+): TicketSuggestion[] {
+  const rows = collectHistoricalFeedRows(localRows, excludeRowId);
+  return feedRowsToSuggestions(rows, mode, query, limit);
 }
 
 /** Latest matching timelog entry for a Jira ID (converter / add-record flows). */
 export function lookupJiraTicketInEntries(
   jiraId: string,
   entries: TimelogEntry[],
-): JiraTicketSnapshot | null {
+): LineSnapshot | null {
   let best: TimelogEntry | null = null;
   for (const entry of entries) {
     if (!jiraIdsEqual(entry.jiraId, jiraId)) continue;
@@ -223,11 +325,51 @@ export function lookupJiraTicketInEntries(
   }
   if (!best) return null;
   return {
+    jiraId: best.jiraId,
     task: best.task,
     effort: best.effort,
     status: best.status,
     sprint: best.sprint,
   };
+}
+
+export function lookupTaskTicketInEntries(
+  task: string,
+  entries: TimelogEntry[],
+): LineSnapshot | null {
+  let best: TimelogEntry | null = null;
+  for (const entry of entries) {
+    if (!tasksEqual(entry.task, task)) continue;
+    if (!best || entry.date.localeCompare(best.date) > 0) best = entry;
+  }
+  if (!best) return null;
+  return {
+    jiraId: best.jiraId,
+    task: best.task,
+    effort: best.effort,
+    status: best.status,
+    sprint: best.sprint,
+  };
+}
+
+export function suggestFromEntries(
+  query: string,
+  mode: "jira" | "task",
+  entries: TimelogEntry[],
+  limit = SUGGESTION_LIMIT,
+): TicketSuggestion[] {
+  const rows: SheetFeedRow[] = entries
+    .filter((e) => e.jiraId.trim() || e.task.trim())
+    .map((e, index) => ({
+      id: `entry-${index}-${e.date}`,
+      date: e.date,
+      jiraId: e.jiraId,
+      task: e.task,
+      effort: e.effort,
+      status: e.status,
+      sprint: e.sprint,
+    }));
+  return feedRowsToSuggestions(rows, mode, query, limit);
 }
 
 export function isWeekendIso(dateStr: string): boolean {

@@ -1,7 +1,13 @@
 import { useState, useMemo } from "react";
 import { Plus, Copy, X } from "lucide-react";
 import dayjs from "dayjs";
-import { lookupJiraTicketInEntries } from "../lib/sheetFeed";
+import {
+  lookupJiraTicketInEntries,
+  lookupTaskTicketInEntries,
+  suggestFromEntries,
+  type LineSnapshot,
+} from "../lib/sheetFeed";
+import TicketFieldInput from "./TicketFieldInput";
 import type { TimelogEntry } from "../lib/types";
 
 interface AddRecordProps {
@@ -64,18 +70,41 @@ export default function AddRecord({ memberNames, existingEntries, onAddEntries }
   const updateDate = (idx: number, val: string) =>
     setDates(dates.map((d, i) => (i === idx ? val : d)));
 
-  const applyJiraAutofill = (id: string) => {
-    const snapshot = lookupJiraTicketInEntries(id, existingEntries);
-    if (!snapshot) return;
+  const jiraSuggestions = useMemo(
+    () => suggestFromEntries(jiraId, "jira", existingEntries),
+    [jiraId, existingEntries],
+  );
+  const taskSuggestions = useMemo(
+    () => suggestFromEntries(task, "task", existingEntries),
+    [task, existingEntries],
+  );
+
+  const applyLineSnapshot = (snapshot: LineSnapshot) => {
+    setJiraId(snapshot.jiraId);
     setTask(snapshot.task);
     setEffort(snapshot.effort ? String(snapshot.effort) : "8");
     setSprint(snapshot.sprint);
     setStatus(snapshot.status || "Done");
   };
 
+  const applyJiraAutofill = (id: string) => {
+    const snapshot = lookupJiraTicketInEntries(id, existingEntries);
+    if (snapshot) applyLineSnapshot(snapshot);
+  };
+
+  const applyTaskAutofill = (taskVal: string) => {
+    const snapshot = lookupTaskTicketInEntries(taskVal, existingEntries);
+    if (snapshot) applyLineSnapshot(snapshot);
+  };
+
   const handleJiraIdChange = (value: string) => {
     setJiraId(value);
     applyJiraAutofill(value);
+  };
+
+  const handleTaskChange = (value: string) => {
+    setTask(value);
+    applyTaskAutofill(value);
   };
 
   const handleSubmit = () => {
@@ -287,30 +316,33 @@ export default function AddRecord({ memberNames, existingEntries, onAddEntries }
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {/* Jira ID */}
         <div>
-          <label className="block text-xs font-medium text-muted mb-1">
-            Jira ID
-          </label>
-          <input
-            type="text"
+          <TicketFieldInput
+            mode="jira"
+            label="Jira ID"
             value={jiraId}
-            onChange={(e) => handleJiraIdChange(e.target.value)}
-            onBlur={(e) => applyJiraAutofill(e.target.value)}
+            onChange={handleJiraIdChange}
+            onApplySnapshot={applyLineSnapshot}
+            onBlurExact={applyJiraAutofill}
+            suggestions={jiraSuggestions}
             placeholder="e.g. CLS-7793"
-            className="w-full rounded-lg border border-line-strong px-3 py-2 text-sm bg-surface-2 focus:ring-2 focus:ring-accent/40 focus:border-accent/60 outline-none"
+            labelClassName="block text-xs font-medium text-muted mb-1"
+            inputClassName="w-full rounded-lg border border-line-strong px-3 py-2 text-sm bg-surface-2 focus:ring-2 focus:ring-accent/40 focus:border-accent/60 outline-none"
           />
         </div>
 
         {/* Task */}
         <div className="md:col-span-2">
-          <label className="block text-xs font-medium text-muted mb-1">
-            Task Description
-          </label>
-          <input
-            type="text"
+          <TicketFieldInput
+            mode="task"
+            label="Task Description"
             value={task}
-            onChange={(e) => setTask(e.target.value)}
+            onChange={handleTaskChange}
+            onApplySnapshot={applyLineSnapshot}
+            onBlurExact={applyTaskAutofill}
+            suggestions={taskSuggestions}
             placeholder="Description of the work done"
-            className="w-full rounded-lg border border-line-strong px-3 py-2 text-sm bg-surface-2 focus:ring-2 focus:ring-accent/40 focus:border-accent/60 outline-none"
+            labelClassName="block text-xs font-medium text-muted mb-1"
+            inputClassName="w-full rounded-lg border border-line-strong px-3 py-2 text-sm bg-surface-2 focus:ring-2 focus:ring-accent/40 focus:border-accent/60 outline-none"
           />
         </div>
 

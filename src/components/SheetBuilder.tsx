@@ -23,12 +23,16 @@ import {
   loadFeed,
   loadLastFeedHint,
   lookupJiraTicket,
+  lookupTaskTicket,
+  suggestFromFeedRows,
   newRowId,
   saveFeed,
   sheetFeedToTimelogEntries,
+  type LineSnapshot,
   type SheetFeedRow,
 } from "../lib/sheetFeed";
 import { copyProsperBlock, exportProsperBlock } from "../lib/prosperSheetExport";
+import TicketFieldInput from "./TicketFieldInput";
 import { exportTimelogs } from "../lib/exporter";
 import type { MemberConfig } from "../lib/types";
 import SprintSummary from "./SprintSummary";
@@ -189,18 +193,41 @@ export default function SheetBuilder({
     jiraRef.current?.focus();
   };
 
-  const applyJiraAutofill = (id: string) => {
-    const snapshot = lookupJiraTicket(id, rows, editingId);
-    if (!snapshot) return;
+  const jiraSuggestions = useMemo(
+    () => suggestFromFeedRows(jiraId, "jira", rows, editingId),
+    [jiraId, rows, editingId],
+  );
+  const taskSuggestions = useMemo(
+    () => suggestFromFeedRows(task, "task", rows, editingId),
+    [task, rows, editingId],
+  );
+
+  const applyLineSnapshot = (snapshot: LineSnapshot) => {
+    setJiraId(snapshot.jiraId);
     setTask(snapshot.task);
     setEffort(snapshot.effort ? String(snapshot.effort) : "");
     setSprint(snapshot.sprint);
     setStatus(snapshot.status || "");
   };
 
+  const applyJiraAutofill = (id: string) => {
+    const snapshot = lookupJiraTicket(id, rows, editingId);
+    if (snapshot) applyLineSnapshot(snapshot);
+  };
+
+  const applyTaskAutofill = (taskVal: string) => {
+    const snapshot = lookupTaskTicket(taskVal, rows, editingId);
+    if (snapshot) applyLineSnapshot(snapshot);
+  };
+
   const handleJiraIdChange = (value: string) => {
     setJiraId(value);
     applyJiraAutofill(value);
+  };
+
+  const handleTaskChange = (value: string) => {
+    setTask(value);
+    applyTaskAutofill(value);
   };
 
   const handleAdd = () => {
@@ -778,21 +805,27 @@ export default function SheetBuilder({
             />
           </div>
           <div className="md:col-span-2">
-            <label className="field-label">Jira ID</label>
-            <input
-              ref={jiraRef}
+            <TicketFieldInput
+              mode="jira"
+              label="Jira ID"
               value={jiraId}
-              onChange={(e) => handleJiraIdChange(e.target.value)}
-              onBlur={(e) => applyJiraAutofill(e.target.value)}
+              onChange={handleJiraIdChange}
+              onApplySnapshot={applyLineSnapshot}
+              onBlurExact={applyJiraAutofill}
+              suggestions={jiraSuggestions}
               placeholder="CLS-9324"
-              className="field-input"
+              inputRef={jiraRef}
             />
           </div>
           <div className="md:col-span-3">
-            <label className="field-label">Task</label>
-            <input
+            <TicketFieldInput
+              mode="task"
+              label="Task"
               value={task}
-              onChange={(e) => setTask(e.target.value)}
+              onChange={handleTaskChange}
+              onApplySnapshot={applyLineSnapshot}
+              onBlurExact={applyTaskAutofill}
+              suggestions={taskSuggestions}
               placeholder="Task, meeting, or SICK LEAVE"
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -800,7 +833,6 @@ export default function SheetBuilder({
                   handleAdd();
                 }
               }}
-              className="field-input"
             />
           </div>
           <div className="md:col-span-1">
@@ -850,7 +882,7 @@ export default function SheetBuilder({
           </div>
         </div>
         <p className="text-xs text-faint">
-          Plus keeps date and status. Use None for meetings with no status. Change sprint per ticket when needed. Reusing a Jira ID fills task, hours, sprint, and status from the latest matching line. Jira, task, and hours clear for the next line.
+          Plus keeps date and status. Use None for meetings with no status. Change sprint per ticket when needed. Reusing a known Jira ID or task fills the other fields from the latest match; suggestions appear while you type. Jira, task, and hours clear for the next line.
         </p>
       </div>
 
