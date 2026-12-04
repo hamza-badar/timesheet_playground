@@ -216,6 +216,11 @@ export default function SheetBuilder({
   };
 
   const applyTaskAutofill = (taskVal: string) => {
+    if (!taskVal.trim()) {
+      setEffort("");
+      setStatus("");
+      return;
+    }
     const snapshot = lookupTaskTicket(taskVal, rows, editingId);
     if (snapshot) applyLineSnapshot(snapshot);
   };

@@ -93,6 +93,10 @@ export default function AddRecord({ memberNames, existingEntries, onAddEntries }
   };
 
   const applyTaskAutofill = (taskVal: string) => {
+    if (!taskVal.trim()) {
+      setEffort("");
+      return;
+    }
     const snapshot = lookupTaskTicketInEntries(taskVal, existingEntries);
     if (snapshot) applyLineSnapshot(snapshot);
   };
